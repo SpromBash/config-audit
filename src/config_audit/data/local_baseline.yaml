@@ -1,0 +1,139 @@
+# Reference data for the local audit.
+#
+# suid_known: SUID/SGID binaries that standard Debian/Ubuntu/Kali/Parrot and
+# RHEL/Fedora installs ship. Anything else with the bit set is reported as
+# unusual (medium): not necessarily wrong, but attack surface worth a look.
+# Paths are given under /usr; the same binary under /bin, /sbin or /lib (older
+# layouts without the /usr merge) is matched too.
+#
+# gtfobins_suid: programs that, with the SUID bit, let any user read, write or
+# run commands as the owner (https://gtfobins.github.io/, "SUID" function).
+# Matched by file name; "python3.11" matches "python" by prefix. Reported as
+# critical wherever they are.
+
+suid_known:
+  # account and authentication tools
+  - /usr/bin/passwd
+  - /usr/bin/chsh
+  - /usr/bin/chfn
+  - /usr/bin/gpasswd
+  - /usr/bin/newgrp
+  - /usr/bin/su
+  - /usr/bin/sudo
+  - /usr/bin/sudoedit
+  - /usr/bin/pkexec
+  - /usr/bin/chage
+  - /usr/bin/expiry
+  - /usr/bin/ksu
+  - /usr/sbin/unix_chkpwd
+  - /usr/sbin/pam_extrausers_chkpwd
+  - /usr/sbin/pam_timestamp_check
+  - /usr/sbin/userhelper
+  # mounting
+  - /usr/bin/mount
+  - /usr/bin/umount
+  - /usr/bin/fusermount
+  - /usr/bin/fusermount3
+  - /usr/bin/ntfs-3g
+  - /usr/sbin/mount.nfs
+  - /usr/sbin/mount.cifs
+  - /usr/lib/eject/dmcrypt-get-device
+  # scheduling, messaging
+  - /usr/bin/crontab
+  - /usr/bin/at
+  - /usr/bin/wall
+  - /usr/bin/write
+  - /usr/bin/bsd-write
+  - /usr/bin/ssh-agent
+  - /usr/bin/dotlockfile
+  - /usr/bin/locate
+  - /usr/bin/plocate
+  # helpers of system services
+  - /usr/lib/dbus-1.0/dbus-daemon-launch-helper
+  - /usr/libexec/dbus-1/dbus-daemon-launch-helper
+  - /usr/lib/openssh/ssh-keysign
+  - /usr/libexec/openssh/ssh-keysign
+  - /usr/lib/policykit-1/polkit-agent-helper-1
+  - /usr/lib/polkit-1/polkit-agent-helper-1
+  - /usr/libexec/polkit-agent-helper-1
+  - /usr/lib/xorg/Xorg.wrap
+  - /usr/lib/snapd/snap-confine
+  - /usr/sbin/pppd
+  - /usr/bin/vmware-user-suid-wrapper
+  - /usr/sbin/exim4
+  - /usr/sbin/postdrop
+  - /usr/sbin/postqueue
+  - /usr/bin/staprun
+
+gtfobins_suid:
+  # shells and interpreters
+  - bash
+  - sh
+  - dash
+  - zsh
+  - ksh
+  - csh
+  - tcsh
+  - fish
+  - ash
+  - busybox
+  - python
+  - perl
+  - ruby
+  - lua
+  - php
+  - node
+  - tclsh
+  - expect
+  # editors and pagers
+  - vi
+  - vim
+  - vim.basic
+  - vim.tiny
+  - nano
+  - ed
+  - less
+  - more
+  - man
+  - view
+  # file tools
+  - find
+  - cp
+  - mv
+  - dd
+  - tee
+  - cat
+  - head
+  - tail
+  - base64
+  - xxd
+  - sed
+  - awk
+  - gawk
+  - mawk
+  - nawk
+  - tar
+  - zip
+  - rsync
+  - chmod
+  - chown
+  - install
+  - openssl
+  # process launchers
+  - env
+  - nice
+  - timeout
+  - time
+  - taskset
+  - strace
+  - gdb
+  - socat
+  - nmap
+  - systemctl
+  - docker
+  - flock
+  - ionice
+  - setarch
+  - stdbuf
+  - xargs
+  - run-parts

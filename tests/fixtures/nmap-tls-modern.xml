@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<!-- Same origin as nmap-tls-legacy.xml (structure from the script source, to be
+     confirmed on Kali). Modern server: TLS 1.2 ECDHE + AEAD and TLS 1.3. In TLS 1.3
+     the script adds no "compressors" table. -->
+<nmaprun scanner="nmap" args="nmap -Pn -sT -p 8443 --script ssl-enum-ciphers --script-timeout 300s -oX - 192.0.2.10" start="1795000000" version="7.95" xmloutputversion="1.05">
+<host><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="192.0.2.10" addrtype="ipv4"/>
+<ports><port protocol="tcp" portid="8443"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="https-alt" method="table" conf="3"/><script id="ssl-enum-ciphers" output="...">
+<table key="TLSv1.2">
+<table key="ciphers">
+<table>
+<elem key="kex_info">x25519</elem>
+<elem key="name">TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384</elem>
+<elem key="strength">A</elem>
+</table>
+<table>
+<elem key="kex_info">x25519</elem>
+<elem key="name">TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256</elem>
+<elem key="strength">A</elem>
+</table>
+</table>
+<table key="compressors">
+<elem>NULL</elem>
+</table>
+<elem key="cipher preference">client</elem>
+</table>
+<table key="TLSv1.3">
+<table key="ciphers">
+<table>
+<elem key="kex_info">ecdh_x25519</elem>
+<elem key="name">TLS_AKE_WITH_AES_256_GCM_SHA384</elem>
+<elem key="strength">A</elem>
+</table>
+<table>
+<elem key="kex_info">ecdh_x25519</elem>
+<elem key="name">TLS_AKE_WITH_CHACHA20_POLY1305_SHA256</elem>
+<elem key="strength">A</elem>
+</table>
+</table>
+<elem key="cipher preference">server</elem>
+</table>
+<elem key="least strength">A</elem>
+</script></port>
+</ports>
+</host>
+<runstats><finished time="1795000009" timestr="Sat Nov 21 12:00:09 2026" elapsed="9.00" exit="success"/><hosts up="1" down="0" total="1"/></runstats>
+</nmaprun>

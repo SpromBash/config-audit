@@ -1,0 +1,975 @@
+# config-audit rule catalog.
+#
+# Each rule: id (AREA-NAME), area (http | tls | local), severity (critical | high |
+# medium | low | info), title, description (why it matters), remediation (what to
+# do), optional fix snippets (nginx | apache | shell | sshd_config | sudoers),
+# references (https URLs), cwe, and params: the {placeholders} a finding fills in.
+#
+# Severity belongs to the rule. When the same weakness has different severities
+# (SSLv3 vs TLS 1.0), it is two rules. Placeholders are replaced only for the
+# declared params, so literal braces (nginx blocks) are safe in fix snippets.
+# docs/rules.md is generated from this file: config-audit rules --markdown -o docs/rules.md
+
+rules:
+# =========================================================================== #
+# HTTP
+# =========================================================================== #
+- id: HTTP-NO-HTTPS
+  area: http
+  severity: high
+  title: Site is only available over plain HTTP
+  description: >
+    The site answers over HTTP and no HTTPS service was found. Everything,
+    including credentials and session cookies, travels in clear text and can be
+    read or modified by anyone on the network path.
+  remediation: >
+    Get a certificate (e.g. Let's Encrypt), serve the site over HTTPS and
+    redirect all HTTP requests to it.
+  fix:
+    nginx: |
+      server {
+          listen 80;
+          server_name example.com;
+          return 301 https://$host$request_uri;
+      }
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+  cwe: CWE-319
+
+- id: HTTP-NO-REDIRECT-TO-HTTPS
+  area: http
+  severity: medium
+  title: HTTP does not redirect to HTTPS
+  description: >
+    HTTPS is available, but the HTTP version of the site serves content instead
+    of redirecting. Users who type the address or follow an old link stay on an
+    unencrypted connection.
+  remediation: >
+    Answer every HTTP request with a permanent redirect (301 or 308) to the same
+    path over HTTPS, then add HSTS.
+  fix:
+    nginx: |
+      return 301 https://$host$request_uri;   # in the port 80 server block
+    apache: Redirect permanent / https://example.com/
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Redirections
+  cwe: CWE-319
+
+- id: HTTP-HSTS-MISSING
+  area: http
+  severity: medium
+  title: Strict-Transport-Security header missing
+  description: >
+    Without HSTS a browser can still be tricked into connecting over plain HTTP
+    (SSL stripping) before reaching the redirect, exposing cookies and
+    credentials to an attacker on the network.
+  remediation: >
+    Send Strict-Transport-Security on every HTTPS response with a max-age of at
+    least six months (one or two years is common) and includeSubDomains once all
+    subdomains support HTTPS.
+  fix:
+    nginx: add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    apache: Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security
+  cwe: CWE-319
+
+- id: HTTP-HSTS-SHORT
+  area: http
+  severity: low
+  title: HSTS max-age is too short ({max_age} seconds)
+  description: >
+    HSTS protects only while the browser remembers it. A max-age of {max_age}
+    seconds expires quickly, so returning visitors are often unprotected again.
+  remediation: >
+    Use a max-age of at least 15552000 seconds (180 days); 31536000 (one year)
+    is the usual value.
+  fix:
+    nginx: add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    apache: Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security
+  params: [max_age]
+
+- id: HTTP-HSTS-NO-SUBDOMAINS
+  area: http
+  severity: low
+  title: HSTS does not include subdomains
+  description: >
+    Without includeSubDomains, subdomains are not covered: an attacker can use a
+    plain-HTTP subdomain to set or read cookies scoped to the parent domain.
+  remediation: >
+    Add includeSubDomains once every subdomain is served over HTTPS.
+  fix:
+    nginx: add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html
+
+- id: HTTP-HSTS-INVALID
+  area: http
+  severity: low
+  title: Strict-Transport-Security header is malformed
+  description: >
+    The header is present but browsers will ignore it ({problem}), so the site
+    gets none of its protection.
+  remediation: >
+    Send exactly one header with a numeric max-age directive, e.g.
+    "max-age=31536000; includeSubDomains".
+  references:
+    - https://www.rfc-editor.org/rfc/rfc6797
+  params: [problem]
+
+- id: HTTP-CSP-MISSING
+  area: http
+  severity: medium
+  title: Content-Security-Policy header missing
+  description: >
+    A Content Security Policy is the main defence-in-depth against cross-site
+    scripting: it limits where scripts, styles and frames may load from. Without
+    it, any injected script runs with full access to the page.
+  remediation: >
+    Define a policy, start in Content-Security-Policy-Report-Only mode to find
+    what breaks, then enforce it. A strict starting point: default-src 'self';
+    object-src 'none'; base-uri 'self'; frame-ancestors 'self'.
+  fix:
+    nginx: add_header Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
+    apache: Header always set Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
+  cwe: CWE-693
+
+- id: HTTP-CSP-REPORT-ONLY
+  area: http
+  severity: low
+  title: Content Security Policy is only in report-only mode
+  description: >
+    Content-Security-Policy-Report-Only reports violations but blocks nothing,
+    so it gives no protection against cross-site scripting yet.
+  remediation: >
+    Once the reports show no legitimate violations, send the same policy as
+    Content-Security-Policy.
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy-Report-Only
+
+- id: HTTP-CSP-UNSAFE-INLINE
+  area: http
+  severity: medium
+  title: CSP allows inline scripts ('unsafe-inline' in {directive})
+  description: >
+    'unsafe-inline' in {directive} lets any inline script run, which is exactly
+    what an XSS payload is. The policy no longer stops the most common attack.
+  remediation: >
+    Remove 'unsafe-inline' from script-src, move inline scripts to files, or
+    allow specific ones with nonces or hashes (then 'unsafe-inline' is ignored by
+    modern browsers).
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html
+  cwe: CWE-693
+  params: [directive]
+
+- id: HTTP-CSP-UNSAFE-EVAL
+  area: http
+  severity: low
+  title: CSP allows eval() ('unsafe-eval' in {directive})
+  description: >
+    'unsafe-eval' allows strings to be executed as code (eval, new Function,
+    setTimeout with a string), which turns many injections into code execution.
+  remediation: >
+    Refactor the code (or update the library) that needs eval and remove
+    'unsafe-eval'.
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/script-src
+  cwe: CWE-693
+  params: [directive]
+
+- id: HTTP-CSP-WILDCARD
+  area: http
+  severity: medium
+  title: CSP allows scripts from any source ({source} in {directive})
+  description: >
+    {source} in {directive} allows scripts from practically anywhere, so an
+    attacker can load their own script from a host they control and the policy
+    does not stop it.
+  remediation: >
+    List the exact origins that serve your scripts ('self', a CDN host) instead
+    of wildcards or whole schemes.
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html
+  cwe: CWE-693
+  params: [source, directive]
+
+- id: HTTP-CSP-NO-OBJECT-SRC
+  area: http
+  severity: low
+  title: CSP does not restrict plugins (object-src)
+  description: >
+    Neither object-src nor default-src restricts <object> and <embed>, which can
+    be used to run plugin content and bypass script restrictions.
+  remediation: >
+    Add object-src 'none'.
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/object-src
+
+- id: HTTP-CSP-NO-BASE-URI
+  area: http
+  severity: low
+  title: CSP does not restrict base-uri
+  description: >
+    base-uri is not covered by default-src. An injected <base> tag can make every
+    relative script URL load from the attacker's host, even with a strict
+    script-src.
+  remediation: >
+    Add base-uri 'self' (or 'none' if the page uses no <base> element).
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/base-uri
+
+- id: HTTP-CLICKJACKING
+  area: http
+  severity: medium
+  title: No protection against clickjacking
+  description: >
+    Neither X-Frame-Options nor CSP frame-ancestors is set, so any site can load
+    this page in an invisible frame and trick users into clicking on it.
+  remediation: >
+    Send CSP frame-ancestors 'self' (or 'none'); add X-Frame-Options DENY or
+    SAMEORIGIN for older browsers.
+  fix:
+    nginx: |
+      add_header Content-Security-Policy "frame-ancestors 'self'" always;
+      add_header X-Frame-Options "SAMEORIGIN" always;
+    apache: |
+      Header always set Content-Security-Policy "frame-ancestors 'self'"
+      Header always set X-Frame-Options "SAMEORIGIN"
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/Clickjacking_Defense_Cheat_Sheet.html
+  cwe: CWE-1021
+
+- id: HTTP-NOSNIFF-MISSING
+  area: http
+  severity: low
+  title: X-Content-Type-Options nosniff missing
+  description: >
+    Without nosniff, browsers may guess the type of a response and execute, for
+    example, an uploaded text file as a script.
+  remediation: >
+    Send X-Content-Type-Options nosniff on every response and serve correct
+    Content-Type headers.
+  fix:
+    nginx: add_header X-Content-Type-Options "nosniff" always;
+    apache: Header always set X-Content-Type-Options "nosniff"
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Content-Type-Options
+  cwe: CWE-693
+
+- id: HTTP-REFERRER-POLICY-MISSING
+  area: http
+  severity: info
+  title: Referrer-Policy header missing
+  description: >
+    Without an explicit policy the browser default applies. Modern browsers use
+    strict-origin-when-cross-origin, but older ones send the full URL (with
+    tokens or IDs in it) to other sites.
+  remediation: >
+    Send Referrer-Policy strict-origin-when-cross-origin (or no-referrer).
+  fix:
+    nginx: add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    apache: Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Referrer-Policy
+
+- id: HTTP-REFERRER-POLICY-UNSAFE
+  area: http
+  severity: low
+  title: Referrer-Policy leaks full URLs ({policy})
+  description: >
+    The policy {policy} sends the full URL, including paths and query strings
+    that may contain tokens or personal data, to other sites (and over HTTP in
+    the case of unsafe-url).
+  remediation: >
+    Use strict-origin-when-cross-origin or no-referrer.
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Referrer-Policy
+  cwe: CWE-200
+  params: [policy]
+
+- id: HTTP-PERMISSIONS-POLICY-MISSING
+  area: http
+  severity: info
+  title: Permissions-Policy header missing
+  description: >
+    Permissions-Policy limits which browser features (camera, microphone,
+    geolocation...) the page and its frames may use, reducing the impact of an
+    injected script or a malicious embedded frame.
+  remediation: >
+    Disable the features the site does not use, e.g.
+    camera=(), microphone=(), geolocation=().
+  fix:
+    nginx: add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Permissions-Policy
+
+- id: HTTP-COOP-MISSING
+  area: http
+  severity: info
+  title: Cross-Origin-Opener-Policy header missing
+  description: >
+    Without COOP, a page opened from another site keeps a reference to it,
+    which enables some cross-window attacks and side-channel leaks.
+  remediation: >
+    Send Cross-Origin-Opener-Policy same-origin (or same-origin-allow-popups if
+    the site relies on popups such as OAuth windows).
+  fix:
+    nginx: add_header Cross-Origin-Opener-Policy "same-origin" always;
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cross-Origin-Opener-Policy
+
+- id: HTTP-VERSION-DISCLOSURE
+  area: http
+  severity: low
+  title: Software version disclosed in {header} header
+  description: >
+    The {header} header reveals the exact software and version, letting an
+    attacker look up known vulnerabilities for it without any probing.
+  remediation: >
+    Remove or genericise the header (keep the product name at most) and keep the
+    software up to date.
+  fix:
+    nginx: server_tokens off;
+    apache: |
+      ServerTokens Prod
+      ServerSignature Off
+    shell: |
+      # PHP: hide X-Powered-By
+      sed -i 's/^expose_php = On/expose_php = Off/' /etc/php/*/*/php.ini
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html
+  cwe: CWE-200
+  params: [header]
+
+- id: HTTP-COOKIE-NO-SECURE
+  area: http
+  severity: medium
+  title: Cookie {cookie} without the Secure flag
+  description: >
+    Without Secure, the browser also sends the cookie {cookie} over plain HTTP,
+    where it can be captured on the network.
+  remediation: >
+    Set the Secure attribute on every cookie of an HTTPS site.
+  fix:
+    nginx: |
+      proxy_cookie_flags ~ secure;   # nginx 1.19.3+, when proxying an application
+    apache: Header edit Set-Cookie ^(.*)$ "$1; Secure"
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+  cwe: CWE-614
+  params: [cookie]
+
+- id: HTTP-COOKIE-NO-HTTPONLY
+  area: http
+  severity: low
+  title: Cookie {cookie} without the HttpOnly flag
+  description: >
+    Without HttpOnly, JavaScript can read the cookie {cookie}. If it is a session
+    cookie, any XSS can steal the session.
+  remediation: >
+    Set HttpOnly on every cookie that scripts do not need to read (always on
+    session cookies).
+  fix:
+    nginx: proxy_cookie_flags ~ httponly;
+    apache: Header edit Set-Cookie ^(.*)$ "$1; HttpOnly"
+  references:
+    - https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+  cwe: CWE-1004
+  params: [cookie]
+
+- id: HTTP-COOKIE-NO-SAMESITE
+  area: http
+  severity: low
+  title: Cookie {cookie} without a SameSite attribute
+  description: >
+    SameSite controls whether the cookie {cookie} is sent with requests started
+    by other sites, the basis of cross-site request forgery. Relying on the
+    browser default is inconsistent across browsers.
+  remediation: >
+    Set SameSite=Lax (or Strict) explicitly; use SameSite=None only together with
+    Secure and only when the cookie must be sent cross-site.
+  fix:
+    nginx: proxy_cookie_flags ~ samesite=lax;
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie
+  cwe: CWE-1275
+  params: [cookie]
+
+- id: HTTP-CORS-REFLECTED-CREDENTIALS
+  area: http
+  severity: high
+  title: CORS reflects any origin and allows credentials
+  description: >
+    The server copies the Origin of the request into Access-Control-Allow-Origin
+    and sends Access-Control-Allow-Credentials true. Any website can read this
+    site's responses as the logged-in victim.
+  remediation: >
+    Check the Origin against an explicit allow-list of trusted origins and never
+    reflect it blindly when credentials are allowed.
+  references:
+    - https://portswigger.net/web-security/cors
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS
+  cwe: CWE-942
+
+- id: HTTP-CORS-REFLECTED
+  area: http
+  severity: medium
+  title: CORS reflects any origin
+  description: >
+    The server copies any Origin into Access-Control-Allow-Origin. Without
+    credentials the impact is limited to data reachable without logging in
+    (e.g. on an internal network), but it shows there is no origin allow-list.
+  remediation: >
+    Allow only the origins that need access, from an explicit list.
+  references:
+    - https://portswigger.net/web-security/cors
+  cwe: CWE-942
+
+- id: HTTP-CORS-WILDCARD
+  area: http
+  severity: info
+  title: CORS allows any origin (Access-Control-Allow-Origin *)
+  description: >
+    Any website can read these responses. That is fine for public, anonymous
+    data (an open API, static assets) but not for anything private.
+  remediation: >
+    Keep the wildcard only on public resources; use an allow-list elsewhere.
+  references:
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Access-Control-Allow-Origin
+
+# =========================================================================== #
+# TLS
+# =========================================================================== #
+- id: TLS-PROTOCOL-SSL
+  area: tls
+  severity: high
+  title: Obsolete protocol {protocol} is accepted
+  description: >
+    {protocol} is broken (POODLE and other attacks) and prohibited by RFC 7568.
+    A man-in-the-middle can force a downgrade and decrypt traffic.
+  remediation: >
+    Disable SSLv2 and SSLv3 entirely; accept only TLS 1.2 and TLS 1.3.
+  fix:
+    nginx: ssl_protocols TLSv1.2 TLSv1.3;
+    apache: SSLProtocol -all +TLSv1.2 +TLSv1.3
+  references:
+    - https://www.rfc-editor.org/rfc/rfc7568
+    - https://ssl-config.mozilla.org/
+  cwe: CWE-327
+  params: [protocol]
+
+- id: TLS-PROTOCOL-LEGACY
+  area: tls
+  severity: medium
+  title: Deprecated protocol {protocol} is accepted
+  description: >
+    {protocol} is deprecated by RFC 8996: it relies on weak constructions (SHA-1,
+    CBC without modern protections) and is rejected by current browsers and
+    compliance standards such as PCI DSS.
+  remediation: >
+    Disable TLS 1.0 and TLS 1.1; accept only TLS 1.2 and TLS 1.3.
+  fix:
+    nginx: ssl_protocols TLSv1.2 TLSv1.3;
+    apache: SSLProtocol -all +TLSv1.2 +TLSv1.3
+  references:
+    - https://www.rfc-editor.org/rfc/rfc8996
+    - https://ssl-config.mozilla.org/
+  cwe: CWE-327
+  params: [protocol]
+
+- id: TLS-NO-MODERN-PROTOCOL
+  area: tls
+  severity: high
+  title: Neither TLS 1.2 nor TLS 1.3 is supported
+  description: >
+    The server only speaks deprecated protocols. Modern clients refuse to
+    connect, and those that do get a weak connection.
+  remediation: >
+    Upgrade the TLS library or server and enable TLS 1.2 and TLS 1.3.
+  fix:
+    nginx: ssl_protocols TLSv1.2 TLSv1.3;
+    apache: SSLProtocol -all +TLSv1.2 +TLSv1.3
+  references:
+    - https://ssl-config.mozilla.org/
+  cwe: CWE-327
+
+- id: TLS-NO-TLS13
+  area: tls
+  severity: info
+  title: TLS 1.3 is not supported
+  description: >
+    TLS 1.3 removes legacy algorithms, always provides forward secrecy and makes
+    the handshake faster. Not supporting it is not a vulnerability by itself.
+  remediation: >
+    Enable TLS 1.3 (OpenSSL 1.1.1 or later).
+  fix:
+    nginx: ssl_protocols TLSv1.2 TLSv1.3;
+    apache: SSLProtocol -all +TLSv1.2 +TLSv1.3
+  references:
+    - https://wiki.mozilla.org/Security/Server_Side_TLS
+
+- id: TLS-WEAK-CIPHER
+  area: tls
+  severity: high
+  title: Weak cipher suite accepted ({cipher})
+  description: >
+    {cipher} uses broken or trivially weak cryptography (RC4, DES/3DES, NULL,
+    EXPORT or anonymous key exchange). Traffic can be decrypted or the server
+    impersonated.
+  remediation: >
+    Use the cipher list of Mozilla's "intermediate" profile, which only contains
+    AEAD suites with forward secrecy.
+  fix:
+    nginx: |
+      ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+      ssl_prefer_server_ciphers off;
+    apache: SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
+  references:
+    - https://ssl-config.mozilla.org/
+    - https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+  cwe: CWE-327
+  params: [cipher]
+
+- id: TLS-NO-FORWARD-SECRECY
+  area: tls
+  severity: medium
+  title: Cipher suite without forward secrecy accepted ({cipher})
+  description: >
+    {cipher} uses static RSA key exchange. Whoever obtains the server's private
+    key in the future can decrypt all past recorded traffic.
+  remediation: >
+    Allow only ECDHE (or DHE) key exchange in TLS 1.2; TLS 1.3 always has
+    forward secrecy.
+  fix:
+    nginx: ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+  references:
+    - https://ssl-config.mozilla.org/
+  cwe: CWE-327
+  params: [cipher]
+
+- id: TLS-CERT-EXPIRED
+  area: tls
+  severity: high
+  title: Certificate expired on {date}
+  description: >
+    Browsers show a full-page warning, and users who learn to click through it
+    can no longer tell a real attack from this error.
+  remediation: >
+    Renew the certificate and automate renewal (e.g. certbot with a timer).
+  fix:
+    shell: certbot renew && systemctl reload nginx
+  references:
+    - https://letsencrypt.org/docs/
+  cwe: CWE-298
+  params: [date]
+
+- id: TLS-CERT-EXPIRING
+  area: tls
+  severity: medium
+  title: Certificate expires in {days} days
+  description: >
+    The certificate expires on {date}. Without timely renewal the site will
+    start showing certificate errors.
+  remediation: >
+    Renew it now and automate renewal so it happens well before expiry.
+  fix:
+    shell: certbot renew && systemctl reload nginx
+  references:
+    - https://letsencrypt.org/docs/
+  cwe: CWE-298
+  params: [days, date]
+
+- id: TLS-CERT-NOT-YET-VALID
+  area: tls
+  severity: high
+  title: Certificate is not valid until {date}
+  description: >
+    The certificate's validity starts in the future, so clients reject it. It
+    usually means a wrong server clock or a certificate deployed too early.
+  remediation: >
+    Check the server clock (NTP) and deploy a currently valid certificate.
+  fix:
+    shell: timedatectl set-ntp true && timedatectl status
+  references:
+    - https://www.rfc-editor.org/rfc/rfc5280
+  cwe: CWE-298
+  params: [date]
+
+- id: TLS-CERT-SELF-SIGNED
+  area: tls
+  severity: high
+  title: Self-signed certificate
+  description: >
+    No trusted authority vouches for this certificate. Clients must either
+    reject the connection or accept any certificate, which removes protection
+    against man-in-the-middle attacks.
+  remediation: >
+    Use a certificate from a trusted CA (Let's Encrypt is free), or an internal
+    CA distributed to all clients for internal services.
+  fix:
+    shell: |
+      certbot --nginx -d example.com   # or --apache
+  references:
+    - https://letsencrypt.org/getting-started/
+  cwe: CWE-295
+
+- id: TLS-CERT-UNTRUSTED
+  area: tls
+  severity: high
+  title: Certificate chain is not trusted ({reason})
+  description: >
+    The certificate does not chain to a trusted root ({reason}). Often the
+    server does not send the intermediate certificates.
+  remediation: >
+    Serve the full chain (certificate followed by intermediates) and make sure it
+    leads to a trusted root.
+  fix:
+    nginx: |
+      ssl_certificate /etc/letsencrypt/live/example.com/fullchain.pem;   # full chain, not cert.pem
+    apache: SSLCertificateFile /etc/letsencrypt/live/example.com/fullchain.pem
+  references:
+    - https://www.rfc-editor.org/rfc/rfc5280
+  cwe: CWE-295
+  params: [reason]
+
+- id: TLS-CERT-HOSTNAME-MISMATCH
+  area: tls
+  severity: high
+  title: Certificate does not match the host name {hostname}
+  description: >
+    The certificate is valid for {names} but not for {hostname}, so clients
+    show an error, and accepting it would accept any server.
+  remediation: >
+    Issue a certificate whose Subject Alternative Names include every name the
+    service is reached by.
+  fix:
+    shell: certbot --nginx -d example.com -d www.example.com
+  references:
+    - https://www.rfc-editor.org/rfc/rfc6125
+  cwe: CWE-297
+  params: [hostname, names]
+
+- id: TLS-CERT-WEAK-KEY
+  area: tls
+  severity: high
+  title: Weak certificate key ({key})
+  description: >
+    A {key} key is below current minimums (RSA 2048 bits, ECDSA 256 bits) and
+    may be factored or broken with enough resources.
+  remediation: >
+    Generate a new key (RSA 2048+ or ECDSA P-256) and reissue the certificate.
+  fix:
+    shell: openssl ecparam -genkey -name prime256v1 -out example.com.key
+  references:
+    - https://ssl-config.mozilla.org/
+  cwe: CWE-326
+  params: [key]
+
+- id: TLS-CERT-WEAK-SIGNATURE
+  area: tls
+  severity: medium
+  title: Certificate signed with a weak algorithm ({algorithm})
+  description: >
+    {algorithm} is vulnerable to collision attacks: a forged certificate with the
+    same signature can be produced. Browsers reject such certificates.
+  remediation: >
+    Reissue the certificate with a SHA-256 (or stronger) signature.
+  fix:
+    shell: openssl req -new -sha256 -key example.com.key -out example.com.csr
+  references:
+    - https://www.rfc-editor.org/rfc/rfc9155
+  cwe: CWE-328
+  params: [algorithm]
+
+# =========================================================================== #
+# Local Linux
+# =========================================================================== #
+- id: LOCAL-SHADOW-READABLE
+  area: local
+  severity: critical
+  title: Password hash file {path} is readable by non-root users
+  description: >
+    {path} holds the password hashes. Readable by others (mode {mode}), any local
+    user can copy them and crack them offline.
+  remediation: >
+    Restore the standard ownership and permissions (root:shadow 640 on
+    Debian/Kali, root:root 000 on RHEL).
+  fix:
+    shell: |
+      chown root:shadow {path}
+      chmod 640 {path}
+  references:
+    - https://www.cisecurity.org/benchmark/distribution_independent_linux
+  cwe: CWE-732
+  params: [path, mode]
+
+- id: LOCAL-CRITICAL-FILE-WRITABLE
+  area: local
+  severity: critical
+  title: Account file {path} is writable by non-root users
+  description: >
+    {path} defines accounts or privileges. Writable by {who} (mode {mode},
+    owner {owner}), it lets that user add a root account or grant themselves
+    sudo.
+  remediation: >
+    Make it owned by root and writable only by root.
+  fix:
+    shell: |
+      chown root:root {path}
+      chmod go-w {path}
+  references:
+    - https://www.cisecurity.org/benchmark/distribution_independent_linux
+  cwe: CWE-732
+  params: [path, mode, owner, who]
+
+- id: LOCAL-CONFIG-FILE-WRITABLE
+  area: local
+  severity: high
+  title: Privileged configuration {path} is writable by non-root users
+  description: >
+    {path} is read or executed by root (cron, systemd, SSH, login scripts).
+    Writable by {who} (mode {mode}, owner {owner}), it is a direct path to
+    running commands as root.
+  remediation: >
+    Make it owned by root and writable only by root.
+  fix:
+    shell: |
+      chown root:root {path}
+      chmod go-w {path}
+  references:
+    - https://www.cisecurity.org/benchmark/distribution_independent_linux
+  cwe: CWE-732
+  params: [path, mode, owner, who]
+
+- id: LOCAL-SSH-HOST-KEY-READABLE
+  area: local
+  severity: high
+  title: SSH host private key {path} is readable by non-root users
+  description: >
+    Whoever reads the host private key (mode {mode}) can impersonate this server
+    to every SSH client that trusts it.
+  remediation: >
+    Restrict the key to root (600), and regenerate the host keys if the
+    exposure may have been abused.
+  fix:
+    shell: |
+      chown root:root {path}
+      chmod 600 {path}
+  references:
+    - https://man.openbsd.org/sshd.8
+  cwe: CWE-732
+  params: [path, mode]
+
+- id: LOCAL-WORLD-WRITABLE-FILE
+  area: local
+  severity: high
+  title: World-writable file in a system directory ({path})
+  description: >
+    Any local user can modify {path}. In a system directory it is usually
+    executed or read by privileged processes.
+  remediation: >
+    Remove write permission for others; check whether the file was tampered
+    with.
+  fix:
+    shell: chmod o-w {path}
+  references:
+    - https://www.cisecurity.org/benchmark/distribution_independent_linux
+  cwe: CWE-732
+  params: [path]
+
+- id: LOCAL-WORLD-WRITABLE-DIR-NO-STICKY
+  area: local
+  severity: medium
+  title: World-writable directory without sticky bit ({path})
+  description: >
+    In {path} any user can create files and also delete or rename other users'
+    files, which enables tampering and race-condition attacks.
+  remediation: >
+    Set the sticky bit (like /tmp) or remove write permission for others.
+  fix:
+    shell: |
+      chmod +t {path}   # or: chmod o-w {path}
+  references:
+    - https://www.cisecurity.org/benchmark/distribution_independent_linux
+  cwe: CWE-732
+  params: [path]
+
+- id: LOCAL-TMP-NO-STICKY
+  area: local
+  severity: high
+  title: Temporary directory {path} has no sticky bit
+  description: >
+    Every user writes to {path}. Without the sticky bit, users can delete or
+    replace each other's temporary files, a classic route to privilege
+    escalation through symlink and race attacks.
+  remediation: >
+    Restore the standard mode 1777.
+  fix:
+    shell: chmod 1777 {path}
+  references:
+    - https://www.cisecurity.org/benchmark/distribution_independent_linux
+  cwe: CWE-379
+  params: [path]
+
+- id: LOCAL-SUID-GTFOBINS
+  area: local
+  severity: critical
+  title: SUID/SGID {binary} can be abused to get a root shell ({path})
+  description: >
+    {binary} is a known GTFOBins escape: with the {bit} bit set, any local user
+    can use it to read, write or execute as its owner ({owner}).
+  remediation: >
+    Remove the SUID/SGID bit; if the program needs privileges, grant a specific
+    command through sudo instead.
+  fix:
+    shell: chmod u-s,g-s {path}
+  references:
+    - https://gtfobins.github.io/
+  cwe: CWE-250
+  params: [binary, path, bit, owner]
+
+- id: LOCAL-SUID-UNUSUAL
+  area: local
+  severity: medium
+  title: Unusual SUID/SGID binary {path}
+  description: >
+    {path} runs with its owner's privileges ({bit}, owner {owner}) and is not in
+    the list of binaries a standard system ships with SUID/SGID. Each one is
+    attack surface for privilege escalation.
+  remediation: >
+    Confirm it is needed and comes from a trusted package (dpkg -S {path});
+    otherwise remove the bit.
+  fix:
+    shell: chmod u-s,g-s {path}
+  references:
+    - https://gtfobins.github.io/
+  cwe: CWE-250
+  params: [path, bit, owner]
+
+- id: LOCAL-PATH-WRITABLE
+  area: local
+  severity: high
+  title: Directory in PATH is writable by non-root users ({path})
+  description: >
+    {path} is searched for commands and writable by {who}. A malicious program
+    named like a common command placed there runs whenever root or another user
+    types it.
+  remediation: >
+    Make every PATH directory owned by root and not writable by others; remove
+    user-writable directories from root's PATH.
+  fix:
+    shell: chmod go-w {path}
+  references:
+    - https://www.cisecurity.org/benchmark/distribution_independent_linux
+  cwe: CWE-427
+  params: [path, who]
+
+- id: LOCAL-HOME-WORLD-ACCESSIBLE
+  area: local
+  severity: medium
+  title: Home directory {path} is accessible by other users (mode {mode})
+  description: >
+    Other users can list or read {path}, which often holds SSH keys, shell
+    history, tokens and configuration with secrets.
+  remediation: >
+    Restrict home directories to their owner (750 or 700).
+  fix:
+    shell: chmod 750 {path}
+  references:
+    - https://www.cisecurity.org/benchmark/distribution_independent_linux
+  cwe: CWE-732
+  params: [path, mode]
+
+- id: LOCAL-SSH-KEY-EXPOSED
+  area: local
+  severity: high
+  title: SSH file {path} has unsafe permissions (mode {mode})
+  description: >
+    {path} is readable or writable by other users: a private key can be stolen,
+    or an authorized_keys file modified to grant access to this account.
+  remediation: >
+    Private keys and authorized_keys must be 600 and owned by their user; the
+    ~/.ssh directory 700.
+  fix:
+    shell: chmod 600 {path}
+  references:
+    - https://man.openbsd.org/ssh.1#FILES
+  cwe: CWE-732
+  params: [path, mode]
+
+- id: LOCAL-SSHD-ROOT-LOGIN
+  area: local
+  severity: medium
+  title: SSH allows direct root login (PermitRootLogin {value})
+  description: >
+    Attackers can try passwords or keys directly against root, the one account
+    that exists on every system, and logins cannot be attributed to a person.
+  remediation: >
+    Set PermitRootLogin no (or prohibit-password if key-only root access is
+    needed) and log in as a normal user with sudo.
+  fix:
+    sshd_config: PermitRootLogin no
+    shell: sshd -t && systemctl reload ssh
+  references:
+    - https://man.openbsd.org/sshd_config#PermitRootLogin
+  cwe: CWE-250
+  params: [value]
+
+- id: LOCAL-SSHD-PASSWORD-AUTH
+  area: local
+  severity: low
+  title: SSH accepts password authentication
+  description: >
+    Password logins can be brute-forced and are exposed to reused or leaked
+    passwords; keys are far stronger.
+  remediation: >
+    Set PasswordAuthentication no once every user has a key (and rate-limit SSH,
+    e.g. with fail2ban, until then).
+  fix:
+    sshd_config: PasswordAuthentication no
+    shell: sshd -t && systemctl reload ssh
+  references:
+    - https://man.openbsd.org/sshd_config#PasswordAuthentication
+  cwe: CWE-307
+
+- id: LOCAL-SSHD-EMPTY-PASSWORDS
+  area: local
+  severity: high
+  title: SSH allows accounts with empty passwords
+  description: >
+    PermitEmptyPasswords yes lets anyone log in to an account that has no
+    password, with no credentials at all.
+  remediation: >
+    Set PermitEmptyPasswords no and lock or set passwords for those accounts.
+  fix:
+    sshd_config: PermitEmptyPasswords no
+    shell: sshd -t && systemctl reload ssh
+  references:
+    - https://man.openbsd.org/sshd_config#PermitEmptyPasswords
+  cwe: CWE-258
+
+- id: LOCAL-SUDO-NOPASSWD-ALL
+  area: local
+  severity: medium
+  title: Passwordless sudo for every command ({entry})
+  description: >
+    The rule "{entry}" in {path} gives full root without re-entering a password:
+    whoever gets a shell as that user (a stolen session, a vulnerable service)
+    is root immediately.
+  remediation: >
+    Require the password (remove NOPASSWD) or limit NOPASSWD to the specific
+    commands that need it. Edit with visudo.
+  fix:
+    sudoers: "%admins ALL=(ALL:ALL) ALL   # instead of NOPASSWD: ALL"
+    shell: visudo -f {path}
+  references:
+    - https://www.sudo.ws/docs/man/sudoers.man/
+  cwe: CWE-250
+  params: [entry, path]

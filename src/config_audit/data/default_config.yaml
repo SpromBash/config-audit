@@ -1,0 +1,36 @@
+# config-audit default configuration.
+# Your file (--config, or ~/.config/config-audit/config.yaml) is merged over this
+# one: write only the keys you want to change.
+
+output_dir: reports            # where reports (and the log file) are written
+log_level: INFO                # DEBUG | INFO | WARNING | ERROR (console; the file gets DEBUG)
+log_file: true                 # also write <output_dir>/config-audit.log
+
+# Targets you are authorised to audit over the network (HTTP and TLS).
+# Hostnames (subdomains included), IPs or CIDR ranges, e.g.:
+#   scope: [example.com, 10.10.11.0/24]
+# A target outside the scope needs --authorized. The local audit needs neither.
+scope: []
+
+http:
+  timeout: 10                  # seconds per request
+  max_requests: 20             # hard budget per audit: the HTTP audit needs only a handful
+  max_body_kb: 256             # bodies are read up to this size (headers are what matters)
+  user_agent: "config-audit/{version} (+https://github.com/SPROMbash/config-audit)"
+
+tls:
+  timeout: 10                  # seconds per connection
+  max_handshakes: 16           # hard budget per endpoint (a full audit needs about 13)
+  expiry_warning_days: 30      # certificates expiring sooner are reported
+  ca_file: null                # extra CA bundle (PEM) to trust, e.g. your internal CA
+  engine: auto                 # auto | native | nmap. auto: nmap if installed, else native.
+                               # nmap enumerates every cipher (incl. RC4/3DES/SSLv3, which
+                               # OpenSSL 3 cannot offer) but sends many more handshakes.
+  nmap_path: null              # null: look for 'nmap' in PATH
+  nmap_timeout: 300            # seconds for the whole nmap run (it is killed after that)
+
+local:
+  root: /                      # audit a mounted image instead: --root /mnt/disk
+  scan_dirs: [/etc, /usr, /bin, /sbin, /lib, /lib64, /opt, /boot, /var/lib]  # walked for
+                               # world-writable files and SUID/SGID binaries
+  max_walk_entries: 500000     # safety limit per directory tree
