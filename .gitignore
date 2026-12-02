@@ -31,3 +31,19 @@ config.local.yaml
 .idea/
 .DS_Store
 Thumbs.db
+
+# --- security baseline: secrets, keys and local output never go to git ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.ovpn
+id_rsa*
+id_ed25519*
+id_ecdsa*
+credentials.json
+*.log
+!tests/fixtures/*.pem
